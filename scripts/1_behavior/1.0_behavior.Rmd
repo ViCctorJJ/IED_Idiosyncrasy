@@ -1,0 +1,214 @@
+# Initialization
+```{r Libraries, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(readxl)
+library(showtext)
+library(car)
+```
+
+```{r data}
+# Load the dataset
+data_dir <- "../../data"
+results_dir <- "../../results"
+fig_dir <- file.path(results_dir, "figures")
+subj_info <- read_excel(file.path(data_dir, "participants", "VSIP_fMRI_participants_info.xlsx")) %>%
+  select(-c(1,3)) %>%
+  mutate(ID = str_sub(BIELID, -2)) %>%
+  select(ID, everything(), -BIELID) %>%
+  mutate(Dx_Group = factor(Dx_Group, labels = c("Healthy", "IED")))
+```
+
+
+# LHA_Aggression
+
+```{r LHA_Aggression-analysis}
+# t-test
+t.test(LHA_Aggression ~ Dx_Group, data = subj_info, var.equal = TRUE)
+```
+
+```{r LHA_Aggression-plot}
+font_add("Times New Roman", regular = "C:/Windows/Fonts/Arial.ttf")
+showtext_auto()
+
+# Calculate group mean
+mean_vals <- subj_info %>%
+  dplyr::group_by(Dx_Group) %>%
+  dplyr::summarise(mean_LHA = mean(LHA_Aggression, na.rm = TRUE)) %>%
+  mutate(
+    label = paste0("Mean (", Dx_Group, ") = ", sprintf("%.2f", mean_LHA))
+  )
+
+# Get the maximum height of the histogram
+hist_data <- ggplot_build(
+  ggplot(subj_info, aes(x = LHA_Aggression, fill = Dx_Group)) +
+    geom_histogram(alpha = 0.7, position = "identity", bins = 30)
+)$data[[1]]
+
+y_max <- max(hist_data$y)
+
+# plot
+p <- ggplot(subj_info, aes(x = LHA_Aggression, fill = Dx_Group)) +
+  geom_histogram(alpha = 0.7, position = "identity", bins = 30, color = "black") +
+  geom_vline(data = mean_vals, aes(xintercept = mean_LHA),
+             linetype = "dashed", color = "black", linewidth = 1) +
+  scale_fill_manual(values = c("Healthy" = "#91CF60", "IED" = "#FF7200")) +
+  labs(
+    title = "Distribution of LHA Aggression by Diagnostic Group",
+    x = "LHA Aggression Score",
+    y = "Count",
+    fill = "Group"
+  ) +
+  theme_minimal(base_family = "Times New Roman") +
+  theme(
+    text = element_text(family = "Times New Roman", size = 14),
+    plot.title = element_text(size = 18, face = "bold", hjust = 0.5, margin = margin(b = 15)),
+    legend.position = c(0.9, 0.8),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+```
+
+
+# Behavioral data
+```{r}
+responses <- read_csv(file.path(data_dir, "responses", "Responses_subj.csv"))
+
+responses <- responses %>%
+  mutate(
+    ER_vec = str_remove_all(ER, "\\[|\\]") %>% 
+             str_split(",\\s*") %>% 
+             map(as.numeric),
+    ATTR_vec = str_remove_all(ATTR, "\\[|\\]") %>% 
+               str_split(",\\s*") %>% 
+               map(as.numeric)
+  )
+
+responses <- responses %>%
+  left_join(subj_info %>% select(ID, Dx_Group), by = "ID")
+```
+
+```{r}
+responses <- responses %>%
+  mutate(
+    ER_mean = map_dbl(ER_vec, ~ mean(.x[.x != 0], na.rm = TRUE)),
+    ATTR_mean = map_dbl(ATTR_vec, ~ mean(.x[.x != 0], na.rm = TRUE))
+  )
+```
+
+```{r}
+# ATTR
+t_test_ATTR <- t.test(ATTR_mean ~ Dx_Group, data = responses)
+print(t_test_ATTR)
+```
+
+```{r}
+# ER
+t_test_ER <- t.test(ER_mean ~ Dx_Group, data = responses)
+print(t_test_ER)
+```
+
+```{r}
+responses %>%
+  group_by(Dx_Group) %>%
+  summarise(
+    ER_mean_avg = mean(ER_mean, na.rm = TRUE),
+    ER_mean_sd  = sd(ER_mean, na.rm = TRUE),
+    ATTR_mean_avg = mean(ATTR_mean, na.rm = TRUE),
+    ATTR_mean_sd  = sd(ATTR_mean, na.rm = TRUE),
+    n = n()
+  )
+```
+
+
+# Other Demographics
+
+```{r}
+library(dplyr)
+
+subj_info <- subj_info %>%
+  mutate(Dx_Group = factor(Dx_Group, labels = c("Healthy", "IED")))
+
+# Age, SES_score, LHA_Aggression
+summary_continuous <- subj_info %>%
+  group_by(Dx_Group) %>%
+  summarise(
+    Mean_Age = mean(Age, na.rm = TRUE),
+    SD_Age = sd(Age, na.rm = TRUE),
+    
+    Mean_SES = mean(SES_Score, na.rm = TRUE),
+    SD_SES = sd(SES_Score, na.rm = TRUE),
+    
+    Mean_LHA = mean(LHA_Aggression, na.rm = TRUE),
+    SD_LHA = sd(LHA_Aggression, na.rm = TRUE)
+  )
+
+print("M (SD):")
+print(summary_continuous)
+
+# Sex = 2
+summary_sex <- subj_info %>%
+  group_by(Dx_Group) %>%
+  summarise(
+    Female_Count = sum(Sex == 2, na.rm = TRUE),
+    Total = n(),
+    Female_Percent = round(100 * Female_Count / Total, 1)
+  )
+
+print("🔹 Female (Sex = 2):")
+print(summary_sex)
+
+# Race_Simple
+print("🔹 Race_simple:")
+race_table <- table(subj_info$Dx_Group, subj_info$Race_Simple)
+print(race_table)
+
+# Education_Simple
+print("🔹 Education_Simple:")
+edu_table <- table(subj_info$Dx_Group, subj_info$Education_Simple)
+print(edu_table)
+
+```
+
+## Gender: chi-squared test
+```{r}
+sex_table <- table(subj_info$Dx_Group, subj_info$Sex)
+sex_chisq <- chisq.test(sex_table)
+print(sex_chisq)
+```
+
+## Race: chi-squared test
+```{r}
+race_table <- table(subj_info$Dx_Group, subj_info$Race_Simple)
+race_chisq <- chisq.test(race_table)
+print(race_chisq)
+print(race_chisq$expected)
+```
+
+## Education: chi-squared test
+```{r}
+edu_table <- table(subj_info$Dx_Group, subj_info$Education_Simple)
+edu_chisq <- chisq.test(edu_table)
+print(edu_chisq)
+print(edu_chisq$expected)
+```
+
+## Age, SES, LHA_Aggression: t-test
+
+```{r}
+# Age
+t_age <- t.test(Age ~ Dx_Group, data = subj_info, var.equal = TRUE)
+print(t_age)
+
+# SES
+t_ses <- t.test(SES_Score ~ Dx_Group, data = subj_info, var.equal = TRUE)
+print(t_ses)
+
+# LHA
+t_lha <- t.test(LHA_Aggression ~ Dx_Group, data = subj_info, var.equal = TRUE)
+print(t_lha)
+
+```
+
+
+
+
